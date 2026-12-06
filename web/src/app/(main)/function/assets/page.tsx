@@ -399,7 +399,7 @@ export default function AssetsPage() {
                                 key={o.id}
                                 variant={o.kind === "note" ? "outline" : "destructive"}
                                 className="font-mono text-[11px]"
-                                title={o.note || undefined}
+                                title={[o.note, o.except?.length ? `≠ ${o.except.join(", ")}` : ""].filter(Boolean).join(" · ") || undefined}
                               >
                                 {o.raw}
                               </Badge>

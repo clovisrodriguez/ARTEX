@@ -48,6 +48,12 @@ type CompanyOutOfScope struct {
 	Raw       string    `json:"raw"`
 	Note      string    `json:"note,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// Except (domain entries only, computed on read): the company's own in-scope
+	// domains that are strict subdomains of this entry. A program that lists
+	// *.example.com out of scope and app.example.com in scope means "everything
+	// but app.example.com": those exact hosts are not blocked (their subdomains
+	// are). Another company's out-of-scope entries get no exception.
+	Except []string `json:"except,omitempty"`
 }
 
 // OutOfScopeValidationError lists every entry that was rejected; nothing is
@@ -207,7 +213,9 @@ func (e CompanyOutOfScope) BlockRules(source string) []AssetInterceptRule {
 	}
 	switch e.Kind {
 	case OutOfScopeDomain:
-		return []AssetInterceptRule{rule("exact_domain", e.Value), rule("fuzzy_domain", "."+e.Value)}
+		sub := rule("fuzzy_domain", "."+e.Value)
+		sub.Except = e.Except
+		return []AssetInterceptRule{rule("exact_domain", e.Value), sub}
 	case OutOfScopeIP:
 		return []AssetInterceptRule{rule("exact_ip", e.Value)}
 	case OutOfScopeCIDR:
@@ -220,26 +228,43 @@ func (e CompanyOutOfScope) BlockRules(source string) []AssetInterceptRule {
 
 const companyOutOfScopeCols = `id, company_id, kind, value, raw, note, created_at`
 
+// outOfScopeExceptSQL lists, comma-joined, the in-scope domains of the entry's
+// own company that are strict subdomains of a domain entry (see Except). The
+// outer row must be aliased o.
+const outOfScopeExceptSQL = `COALESCE((SELECT string_agg(s.domain, ',' ORDER BY s.domain)
+  FROM company_scope s
+  WHERE o.kind = 'domain' AND s.company_id = o.company_id AND s.kind = 'domain'
+    AND s.domain LIKE '%.' || o.value), '')`
+
 func scanCompanyOutOfScope(row interface{ Scan(...any) error }) (CompanyOutOfScope, error) {
 	var e CompanyOutOfScope
 	err := row.Scan(&e.ID, &e.CompanyID, &e.Kind, &e.Value, &e.Raw, &e.Note, &e.CreatedAt)
 	return e, err
 }
 
+func splitExcept(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
 // ListOutOfScope returns a company's out-of-scope entries, oldest first.
 func (s *CompanyStore) ListOutOfScope(companyID int64) ([]CompanyOutOfScope, error) {
-	rows, err := s.db.Query(`SELECT `+companyOutOfScopeCols+` FROM company_out_of_scope
-WHERE company_id=$1 ORDER BY id`, companyID)
+	rows, err := s.db.Query(`SELECT o.id, o.company_id, o.kind, o.value, o.raw, o.note, o.created_at, `+outOfScopeExceptSQL+`
+FROM company_out_of_scope o WHERE o.company_id=$1 ORDER BY o.id`, companyID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []CompanyOutOfScope{}
 	for rows.Next() {
-		e, err := scanCompanyOutOfScope(rows)
-		if err != nil {
+		var e CompanyOutOfScope
+		var except string
+		if err := rows.Scan(&e.ID, &e.CompanyID, &e.Kind, &e.Value, &e.Raw, &e.Note, &e.CreatedAt, &except); err != nil {
 			return nil, err
 		}
+		e.Except = splitExcept(except)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -284,7 +309,7 @@ VALUES ($1,$2,$3,$4,$5) RETURNING `+companyOutOfScopeCols,
 // company into block rules.
 func (d *DB) CompanyOutOfScopeRules() ([]AssetInterceptRule, error) {
 	rows, err := d.Query(`
-SELECT o.id, o.company_id, o.kind, o.value, o.raw, o.note, o.created_at, c.name
+SELECT o.id, o.company_id, o.kind, o.value, o.raw, o.note, o.created_at, c.name, `+outOfScopeExceptSQL+`
 FROM company_out_of_scope o JOIN companies c ON c.id = o.company_id
 WHERE o.kind <> 'note'
 ORDER BY o.id`)
@@ -295,10 +320,11 @@ ORDER BY o.id`)
 	var out []AssetInterceptRule
 	for rows.Next() {
 		var e CompanyOutOfScope
-		var company string
-		if err := rows.Scan(&e.ID, &e.CompanyID, &e.Kind, &e.Value, &e.Raw, &e.Note, &e.CreatedAt, &company); err != nil {
+		var company, except string
+		if err := rows.Scan(&e.ID, &e.CompanyID, &e.Kind, &e.Value, &e.Raw, &e.Note, &e.CreatedAt, &company, &except); err != nil {
 			return nil, err
 		}
+		e.Except = splitExcept(except)
 		out = append(out, e.BlockRules("company "+company)...)
 	}
 	return out, rows.Err()
@@ -342,7 +368,11 @@ func OutOfScopeBrief(sources map[string][]CompanyOutOfScope, order []string) str
 		for _, e := range sources[src] {
 			item := e.Raw
 			if e.Kind == OutOfScopeDomain {
-				item += " (and every subdomain)"
+				if len(e.Except) > 0 {
+					item += " (and every subdomain, EXCEPT these exact in-scope hosts: " + strings.Join(e.Except, ", ") + ")"
+				} else {
+					item += " (and every subdomain)"
+				}
 			}
 			if e.Note != "" {
 				item += " — " + e.Note

@@ -59,6 +59,9 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 	switch r.Kind {
 	case "exact_domain":
 		for _, d := range domains {
+			if excepted(r, d) {
+				continue
+			}
 			if strings.EqualFold(strings.TrimSpace(d), p) {
 				return d, true
 			}
@@ -78,6 +81,9 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 	case "fuzzy_domain":
 		lp := strings.ToLower(p)
 		for _, d := range domains {
+			if excepted(r, d) {
+				continue
+			}
 			if d != "" && strings.Contains(strings.ToLower(d), lp) {
 				return d, true
 			}
@@ -107,6 +113,17 @@ func matchOne(r AssetInterceptRule, domains, ips, urls []string) (string, bool) 
 		}
 	}
 	return "", false
+}
+
+// excepted reports whether domain d is one of the rule's exceptions.
+func excepted(r AssetInterceptRule, d string) bool {
+	d = strings.TrimSuffix(strings.TrimSpace(d), ".")
+	for _, x := range r.Except {
+		if strings.EqualFold(d, x) {
+			return true
+		}
+	}
+	return false
 }
 
 // MatchAssetInterceptRules returns the first enabled rule matching the given

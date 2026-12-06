@@ -174,3 +174,73 @@ func TestCompanyOutOfScopeEnforcedGlobally(t *testing.T) {
 		t.Fatalf("unknown company: want ErrCompanyNotFound, got %v", err)
 	}
 }
+
+// Program shape: *.example.com out of scope, app.example.com in scope. The
+// in-scope host is an exception of its own company's rule only.
+func TestOutOfScopeExceptionsMatch(t *testing.T) {
+	e, err := ParseOutOfScope(OutOfScopeInput{Value: "https://*.example.com/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Except = []string{"app.example.com"}
+	rules := e.BlockRules("company Acme")
+	if _, _, hit := MatchAssetInterceptRules(rules, []string{"app.example.com"}, nil, nil); hit {
+		t.Fatal("the in-scope host must not be blocked by its own company's wildcard")
+	}
+	if _, _, hit := MatchAssetInterceptRules(rules, []string{"APP.example.com."}, nil, nil); hit {
+		t.Fatal("exceptions compare case-insensitively and ignore a trailing dot")
+	}
+	for _, d := range []string{"status.example.com", "x.app.example.com", "example.com"} {
+		if _, _, hit := MatchAssetInterceptRules(rules, []string{d}, nil, nil); !hit {
+			t.Errorf("%s must stay blocked", d)
+		}
+	}
+	brief := OutOfScopeBrief(map[string][]CompanyOutOfScope{"company Acme": {e}}, []string{"company Acme"})
+	if !strings.Contains(brief, "EXCEPT these exact in-scope hosts: app.example.com") {
+		t.Fatalf("brief must name the exception:\n%s", brief)
+	}
+}
+
+func TestCompanyOutOfScopeExceptionsFromOwnScope(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+	cs := d.Companies()
+	id, _, _, _, _, err := cs.CreateCompanyWithScope("OOS except corp", "", []ScopeInput{{Value: "https://app.oos-except.example.com/"}}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupCompany(d, id)
+	if _, err := cs.ReplaceOutOfScope(id, []OutOfScopeInput{{Value: "*.oos-except.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := cs.ListOutOfScope(id)
+	if err != nil || len(list) != 1 || len(list[0].Except) != 1 || list[0].Except[0] != "app.oos-except.example.com" {
+		t.Fatalf("ListOutOfScope except = %+v %v", list, err)
+	}
+	rules, err := d.BlockingAssetRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, hit := MatchAssetInterceptRules(rules, []string{"app.oos-except.example.com"}, nil, nil); hit {
+		t.Fatal("the company's in-scope host must pass its own wildcard exclusion")
+	}
+	if _, _, hit := MatchAssetInterceptRules(rules, []string{"www.oos-except.example.com"}, nil, nil); !hit {
+		t.Fatal("other subdomains must stay blocked")
+	}
+	// Another company excluding the same wildcard gets no exception.
+	other, _, err := cs.UpsertCompany("OOS except other corp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupCompany(d, other)
+	if _, err := cs.ReplaceOutOfScope(other, []OutOfScopeInput{{Value: "*.oos-except.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	rules, _ = d.BlockingAssetRules()
+	if _, _, hit := MatchAssetInterceptRules(rules, []string{"app.oos-except.example.com"}, nil, nil); !hit {
+		t.Fatal("another company's exclusion must still block the host")
+	}
+}

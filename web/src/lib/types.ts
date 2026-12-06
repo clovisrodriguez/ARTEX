@@ -415,6 +415,7 @@ export interface CompanyOutOfScope {
   raw: string;
   note?: string;
   created_at: string;
+  except?: string[]; // in-scope hosts of the same company that a wildcard entry does not block
 }
 
 // ---- Exploration graph (per task) ----
