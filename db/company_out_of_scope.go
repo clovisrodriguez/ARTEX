@@ -309,7 +309,7 @@ VALUES ($1,$2,$3,$4,$5) RETURNING `+companyOutOfScopeCols,
 // company into block rules.
 func (d *DB) CompanyOutOfScopeRules() ([]AssetInterceptRule, error) {
 	rows, err := d.Query(`
-SELECT o.id, o.company_id, o.kind, o.value, o.raw, o.note, o.created_at, c.name, `+outOfScopeExceptSQL+`
+SELECT o.id, o.company_id, o.kind, o.value, o.raw, o.note, o.created_at, c.name, ` + outOfScopeExceptSQL + `
 FROM company_out_of_scope o JOIN companies c ON c.id = o.company_id
 WHERE o.kind <> 'note'
 ORDER BY o.id`)
