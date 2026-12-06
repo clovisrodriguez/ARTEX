@@ -869,6 +869,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/companies/{id}", s.getCompany)
 	mux.HandleFunc("DELETE /api/companies/{id}", s.deleteCompany)
 	mux.HandleFunc("POST /api/companies/{id}/scope", s.addCompanyScope)
+	mux.HandleFunc("PUT /api/companies/{id}/out-of-scope", s.setCompanyOutOfScope)
 	mux.HandleFunc("POST /api/companies/reattribute", s.reattribute)
 
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
@@ -1768,6 +1769,10 @@ type createTaskReq struct {
 	CoverageEnabled      *bool    `json:"coverage_enabled,omitempty"`  // asset coverage feature; omitted/null = default on (true). false = disables coverage calculation/display/auto-accumulated scope + hides add_task_scope/list_untested_assets. company links are unaffected.
 	// InterceptRules: task-level asset interception/allow rules (entered at creation, stored in task_intercept_rules, never the global table).
 	InterceptRules []taskInterceptRuleReq `json:"intercept_rules,omitempty"`
+	// OutOfScope: the brief's out-of-scope lines (host, *.host, IP, CIDR, URL, or
+	// free text). Network lines become task-level block rules; every line reaches
+	// the agent as a deny constraint, with the linked companies' own lists.
+	OutOfScope []string `json:"out_of_scope,omitempty"`
 	// Credentials: test accounts declared at creation (#3). An empty password means
 	// "agent generates": the agent registers that account and records it back.
 	Credentials []taskCredentialReq `json:"credentials,omitempty"`
@@ -1828,6 +1833,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.CompanyIDs = companyIDs
+	briefOOS, err := parseBriefOutOfScope(req.OutOfScope)
+	if err != nil {
+		writeOutOfScopeErr(w, err)
+		return
+	}
+	req.InterceptRules = append(req.InterceptRules, briefOutOfScopeRules(briefOOS)...)
 	interceptRules, err := buildTaskInterceptRules(req.InterceptRules)
 	if err != nil {
 		writeErr(w, 400, "invalid task-level intercept rules: "+err.Error())
@@ -1871,6 +1882,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	// Shared post-create flow (seed + seed intent + background goal decomposition + engine.Run), reusing the same launchTask as spawn_task.
 	// launchTask is async internally and never blocks the UI — goal decomposition visibly proceeds in the background.
+	s.seedOutOfScopeConstraint(t, req.CompanyIDs, briefOOS)
 	s.launchTask(t, req.Description+" "+req.Goal, req.SeedFirstIntent != nil && *req.SeedFirstIntent)
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }

@@ -27,8 +27,9 @@ type Company struct {
 // CompanyWithScope extends Company with its scope rules and asset count.
 type CompanyWithScope struct {
 	Company
-	Scope      []ScopeRule `json:"scope"`
-	AssetCount int         `json:"asset_count"`
+	Scope      []ScopeRule         `json:"scope"`
+	OutOfScope []CompanyOutOfScope `json:"out_of_scope"`
+	AssetCount int                 `json:"asset_count"`
 }
 
 // ScopeRule is one company_scope row.
@@ -288,6 +289,10 @@ ORDER BY c.name`)
 	// fetch scope rules for each company
 	for _, cws := range out {
 		cws.Scope, err = s.GetScope(cws.ID)
+		if err != nil {
+			return nil, err
+		}
+		cws.OutOfScope, err = s.ListOutOfScope(cws.ID)
 		if err != nil {
 			return nil, err
 		}

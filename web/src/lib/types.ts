@@ -403,6 +403,18 @@ export interface Company {
   logo?: string; // remote logo URL; when empty the frontend uses the first letter of the name
   asset_count: number;
   scope?: ScopeRow[];
+  out_of_scope?: CompanyOutOfScope[]; // enforced for every task: network entries are hard-blocked, notes reach the agent
+}
+
+// One company out-of-scope entry (kind=note is free text for the agent only).
+export interface CompanyOutOfScope {
+  id: number;
+  company_id: number;
+  kind: "domain" | "ip" | "cidr" | "url" | "note";
+  value: string;
+  raw: string;
+  note?: string;
+  created_at: string;
 }
 
 // ---- Exploration graph (per task) ----

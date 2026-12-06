@@ -2724,5 +2724,13 @@
   "Search company…": "Şirket ara…",
   "Failed to load companies": "Şirketler yüklenemedi",
   "No company found": "Şirket bulunamadı",
-  "Manage companies": "Şirketleri yönet"
+  "Manage companies": "Şirketleri yönet",
+  "Out of scope (optional)": "Kapsam dışı (isteğe bağlı)",
+  "One entry per line: a host or *.domain (with every subdomain), IP, CIDR or URL is blocked for every task, linked or not, including at the proxy; free text (for example: No denial of service) is only told to the agent. A note can follow after a space and #.": "Her satıra bir giriş: bir ana makine veya *.alan adı (tüm alt alan adlarıyla), IP, CIDR ya da URL, bağlı olsun olmasın her görev için proxy düzeyi dahil engellenir; serbest metin (örneğin: Hizmet reddi yok) yalnızca ajana bildirilir. Bir boşluk ve # sonrasına not eklenebilir.",
+  "Out of scope · {name}": "Kapsam dışı · {name}",
+  "Saving replaces the whole list and takes effect immediately for every running task.": "Kaydetmek tüm listeyi değiştirir ve çalışan her görev için hemen geçerli olur.",
+  "Out-of-scope list saved, {count} entries": "Kapsam dışı listesi kaydedildi, {count} giriş",
+  "Out of scope for this task (optional)": "Bu görev için kapsam dışı (isteğe bağlı)",
+  "Linked companies' out of scope (enforced)": "Bağlı şirketlerin kapsam dışı listesi (uygulanıyor)",
+  "One entry per line. Hosts, IPs, CIDRs and URLs become block rules of this task; every line is given to the agent as a forbidden action. A program's out-of-scope list belongs on its company, where it is blocked for every task and at the proxy.": "Her satıra bir giriş. Ana makineler, IP'ler, CIDR'ler ve URL'ler bu görevin engelleme kuralları olur; her satır ajana yasak bir eylem olarak verilir. Bir programın kapsam dışı listesi şirketine aittir; orada her görev için ve proxy düzeyinde engellenir."
 }

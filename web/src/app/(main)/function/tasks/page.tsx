@@ -46,6 +46,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { splitOutOfScopeLines } from "@/lib/out-of-scope";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -3186,6 +3187,7 @@ function CreateTaskSheet({
   const [seedFirstIntent, setSeedFirstIntent] = React.useState(false); // dispatch a seed intent at creation so the worker starts without waiting for the first planner round; off by default, standard plan-then-execute
   const [coverageEnabled, setCoverageEnabled] = React.useState(true); // asset coverage feature; on by default. Off = no coverage computed/displayed, no scope accumulation, scope-related tools hidden (company links unaffected)
   const [interceptRules, setInterceptRules] = React.useState<AssetInterceptRuleInput[]>([]); // task-level asset intercept rules (this task only, never entering the global table)
+  const [outOfScopeText, setOutOfScopeText] = React.useState(""); // the brief's out-of-scope lines (block rules of this task + a deny constraint)
   const [credentials, setCredentials] = React.useState<TaskCredentialInput[]>([]); // test accounts declared at creation (#3); an empty password = the agent registers that account and records it
   // Method 1, file upload: files are staged under drafts/<draftId>/uploads/ before the task is created, and their absolute paths are appended to the description.
   const [uploading, setUploading] = React.useState(false);
@@ -3257,6 +3259,7 @@ function CreateTaskSheet({
         interceptRules: interceptRules
           .map((r) => ({ ...r, pattern: r.pattern.trim() }))
           .filter((r) => r.pattern !== ""),
+        outOfScope: splitOutOfScopeLines(outOfScopeText),
         credentials: credentials
           .map((c) => ({ domain: c.domain.trim(), username: c.username.trim(), password: c.password, note: c.note?.trim() ?? "" }))
           .filter((c) => c.domain !== "" && c.username !== ""),
@@ -3276,6 +3279,7 @@ function CreateTaskSheet({
       setSeedFirstIntent(false);
       setCoverageEnabled(true);
       setInterceptRules([]);
+      setOutOfScopeText("");
       setCredentials([]);
       setUploadCount(0);
       draftIdRef.current = "";
@@ -3418,6 +3422,42 @@ function CreateTaskSheet({
               <FieldDescription>
                 {t(
                   "On task creation, the selected companies' current assets are added to \"Test assets\", and their domains, IPs, CIDRs, ICPs, and company keywords are provided to the agent as scope context; no intents are generated automatically and execution goals are not forced to change.",
+                )}
+              </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="task-out-of-scope">{t("Out of scope for this task (optional)")}</FieldLabel>
+              {(() => {
+                const linked = companies
+                  .filter((c) => companyIDs.includes(c.id))
+                  .flatMap((c) => c.out_of_scope ?? []);
+                return linked.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[11px] font-medium text-destructive">
+                      {t("Linked companies' out of scope (enforced)")}:
+                    </span>
+                    {linked.map((o) => (
+                      <Badge
+                        key={o.id}
+                        variant={o.kind === "note" ? "outline" : "destructive"}
+                        className="font-mono text-[11px]"
+                      >
+                        {o.raw}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : null;
+              })()}
+              <Textarea
+                id="task-out-of-scope"
+                className="min-h-20 font-mono text-xs"
+                placeholder={"status.example.com\n*.legacy.example.com\n203.0.113.0/24\nNo denial of service"}
+                value={outOfScopeText}
+                onChange={(e) => setOutOfScopeText(e.target.value)}
+              />
+              <FieldDescription>
+                {t(
+                  "One entry per line. Hosts, IPs, CIDRs and URLs become block rules of this task; every line is given to the agent as a forbidden action. A program's out-of-scope list belongs on its company, where it is blocked for every task and at the proxy.",
                 )}
               </FieldDescription>
             </Field>

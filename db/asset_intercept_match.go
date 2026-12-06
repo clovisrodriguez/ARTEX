@@ -235,7 +235,7 @@ func (s *AssetStore) CheckAssetsIntercept(taskID int64, ids []int64) ([]AssetInt
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	blockRules, err := s.db.ListAssetInterceptRules()
+	blockRules, err := s.db.BlockingAssetRules() // global rules + company out-of-scope
 	if err != nil {
 		return nil, err
 	}
