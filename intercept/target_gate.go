@@ -48,7 +48,8 @@ type targetStore interface {
 type dbTargetStore struct{ d *db.DB }
 
 func (s dbTargetStore) BlockRules(scope db.TargetScopeRef) ([]db.AssetInterceptRule, error) {
-	rules, err := s.d.ListAssetInterceptRules()
+	// The global block set: global rules plus every company out-of-scope entry.
+	rules, err := s.d.BlockingAssetRules()
 	if err != nil || scope.TaskID == 0 {
 		return rules, err
 	}

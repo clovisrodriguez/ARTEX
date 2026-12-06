@@ -25,6 +25,7 @@ import type {
   ChatAttachment,
   CommandRecord,
   Company,
+  CompanyOutOfScope,
   CompanyScopeMutation,
   CompanyScopeRule,
   Conversation,
@@ -312,6 +313,7 @@ export const api = {
     planHeartbeatSeconds?: number;
     coverageEnabled?: boolean;
     interceptRules?: AssetInterceptRuleInput[];
+    outOfScope?: string[];
     credentials?: TaskCredentialInput[];
   }) =>
     post<Task>("/tasks", {
@@ -328,6 +330,7 @@ export const api = {
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = the backend normalizes to the default 600 (10min)
       coverage_enabled: input.coverageEnabled ?? true, // on by default; false disables the asset coverage feature
       intercept_rules: input.interceptRules ?? [], // task-level asset interception rules
+      out_of_scope: input.outOfScope ?? [], // the brief's out-of-scope lines: block rules + a deny constraint
       credentials: input.credentials ?? [], // test accounts declared at creation; an empty password = the agent generates and records it (#3)
     }),
   taskCategories: () => get<{ categories: TaskCategory[] }>("/task-categories").then((r) => arr(r.categories)),
@@ -575,14 +578,24 @@ export const api = {
 
   // ---- companies (company + asset scope; the single source of ownership) ----
   companies: () => get<Company[]>("/companies").then(arr),
-  createCompany: (name: string, scope: CompanyScopeRule[]) =>
-    post<{ id: number; created: boolean; scope_added?: number; scope_invalid?: number; scope_errors?: string[] }>(
-      "/companies",
-      {
-        name,
-        scope,
-      },
-    ),
+  createCompany: (name: string, scope: CompanyScopeRule[], outOfScope: string[] = []) =>
+    post<{
+      id: number;
+      created: boolean;
+      scope_added?: number;
+      scope_invalid?: number;
+      scope_errors?: string[];
+      out_of_scope_saved?: number;
+    }>("/companies", {
+      name,
+      scope,
+      out_of_scope: outOfScope.map((value) => ({ value })),
+    }),
+  // Replaces a company's out-of-scope list; one invalid line rejects the whole request.
+  setCompanyOutOfScope: (id: number, lines: string[]) =>
+    put<{ out_of_scope: CompanyOutOfScope[]; count: number }>(`/companies/${id}/out-of-scope`, {
+      out_of_scope: lines.map((value) => ({ value })),
+    }),
   addCompanyScope: (id: number, scope: CompanyScopeRule[], reason = "") =>
     post<CompanyScopeMutation>(`/companies/${id}/scope`, {
       scope,

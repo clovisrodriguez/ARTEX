@@ -44,7 +44,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
@@ -58,9 +58,11 @@ import {
 } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
+import { outOfScopeText, splitOutOfScopeLines } from "@/lib/out-of-scope";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
@@ -364,7 +366,7 @@ export default function AssetsPage() {
                     <TableHead>{t("Company")}</TableHead>
                     <TableHead className="w-24 text-right">{t("Assets")}</TableHead>
                     <TableHead>{t("Asset scope")}</TableHead>
-                    <TableHead className="w-36 text-right">{t("Actions")}</TableHead>
+                    <TableHead className="w-60 text-right">{t("Actions")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -389,9 +391,25 @@ export default function AssetsPage() {
                         ) : (
                           <span className="text-xs text-muted-foreground">{t("No scope set")}</span>
                         )}
+                        {c.out_of_scope?.length ? (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                            <span className="text-[11px] font-medium text-destructive">{t("Out of scope")}:</span>
+                            {c.out_of_scope.map((o) => (
+                              <Badge
+                                key={o.id}
+                                variant={o.kind === "note" ? "outline" : "destructive"}
+                                className="font-mono text-[11px]"
+                                title={o.note || undefined}
+                              >
+                                {o.raw}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          <OutOfScopeDialog company={c} onSaved={refresh} />
                           <EditScopeDialog company={c} onSaved={refresh} />
                           <AppendScopeDialog company={c} onSaved={refresh} />
                           <Button
@@ -995,6 +1013,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [scopeText, setScopeText] = React.useState("");
+  const [oosText, setOosText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const parsedScope = React.useMemo(() => parseCompanyScopeText(scopeText), [scopeText]);
 
@@ -1002,6 +1021,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
     if (!open) return;
     setName("");
     setScopeText("");
+    setOosText("");
   }, [open]);
 
   const submit = async () => {
@@ -1015,7 +1035,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
     }
     setBusy(true);
     try {
-      const res = await api.createCompany(name.trim(), parsedScope.rules);
+      const res = await api.createCompany(name.trim(), parsedScope.rules, splitOutOfScopeLines(oosText));
       const added = res.scope_added ?? 0;
       const invalid = res.scope_invalid ?? 0;
       if (invalid > 0)
@@ -1060,6 +1080,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
               />
             </Field>
             <ScopeTextEditor id="cn-scope" value={scopeText} onValueChange={setScopeText} parsed={parsedScope} />
+            <OutOfScopeField id="cn-oos" value={oosText} onChange={setOosText} />
           </FieldGroup>
         </div>
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">
@@ -1238,6 +1259,85 @@ function AppendScopeDialog({ company, onSaved }: { company: Company; onSaved: ()
           </Button>
           <Button onClick={submit} disabled={busy || parsedScope.rules.length === 0 || parsedScope.errors.length > 0}>
             {busy ? t("Saving…") : t("Append")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const OUT_OF_SCOPE_PLACEHOLDER =
+  "status.example.com  # third-party status page\n*.legacy.example.com\n203.0.113.0/24\nhttps://www.example.com/careers\nNo denial of service";
+
+// Out-of-scope textarea shared by the create sheet and the edit dialog.
+function OutOfScopeField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{t("Out of scope (optional)")}</FieldLabel>
+      <Textarea
+        id={id}
+        className="min-h-28 font-mono text-xs"
+        placeholder={OUT_OF_SCOPE_PLACEHOLDER}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldDescription>
+        {t(
+          "One entry per line: a host or *.domain (with every subdomain), IP, CIDR or URL is blocked for every task, linked or not, including at the proxy; free text (for example: No denial of service) is only told to the agent. A note can follow after a space and #.",
+        )}
+      </FieldDescription>
+    </Field>
+  );
+}
+
+// Edit (replace) a company's out-of-scope list.
+function OutOfScopeDialog({ company, onSaved }: { company: Company; onSaved: () => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [text, setText] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    setText(outOfScopeText(company.out_of_scope));
+  }, [open, company]);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const res = await api.setCompanyOutOfScope(company.id, splitOutOfScopeLines(text));
+      toast.success(t("Out-of-scope list saved, {count} entries", { count: res.count }));
+      setOpen(false);
+      onSaved();
+    } catch (e) {
+      toast.error(t("Save failed: {error}", { error: String((e as Error)?.message ?? e) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" className="h-7 text-destructive">
+          {t("Out of scope")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("Out of scope · {name}", { name: company.name })}</DialogTitle>
+          <DialogDescription>
+            {t("Saving replaces the whole list and takes effect immediately for every running task.")}
+          </DialogDescription>
+        </DialogHeader>
+        <FieldGroup className="py-2">
+          <OutOfScopeField id={`company-oos-${company.id}`} value={text} onChange={setText} />
+        </FieldGroup>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+            {t("Cancel")}
+          </Button>
+          <Button onClick={submit} disabled={busy}>
+            {busy ? t("Saving…") : t("Overwrite save")}
           </Button>
         </DialogFooter>
       </DialogContent>

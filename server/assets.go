@@ -126,9 +126,10 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name  string             `json:"name"`
-		Logo  string             `json:"logo"`
-		Scope companyScopeInputs `json:"scope"`
+		Name       string               `json:"name"`
+		Logo       string               `json:"logo"`
+		Scope      companyScopeInputs   `json:"scope"`
+		OutOfScope []db.OutOfScopeInput `json:"out_of_scope"`
 	}
 	if !decodeCompanyMutationRequest(w, r, &req) {
 		return
@@ -136,6 +137,11 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 	req.Name = strings.TrimSpace(req.Name)
 	if req.Name == "" {
 		writeErr(w, 400, "name required")
+		return
+	}
+	// Validate the out-of-scope list before anything is created.
+	if _, err := db.ParseOutOfScopeList(req.OutOfScope); err != nil {
+		writeOutOfScopeErr(w, err)
 		return
 	}
 	if err := db.ValidateCompanyScopeInputBounds(req.Scope); err != nil {
@@ -162,6 +168,14 @@ func (s *Server) createCompany(w http.ResponseWriter, r *http.Request) {
 		"scope_added":   added,
 		"scope_skipped": skipped,
 		"scope_invalid": invalid,
+	}
+	if len(req.OutOfScope) > 0 {
+		saved, err := cs.ReplaceOutOfScope(id, req.OutOfScope)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "company created, but its out-of-scope list was not saved: "+err.Error())
+			return
+		}
+		out["out_of_scope_saved"] = len(saved)
 	}
 	if len(scopeErrs) > 0 {
 		out["scope_errors"] = scopeErrs
@@ -198,7 +212,12 @@ func (s *Server) getCompany(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"company": c, "scope": scope})
+	outOfScope, err := cs.ListOutOfScope(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"company": c, "scope": scope, "out_of_scope": outOfScope})
 }
 
 // =====================================================================

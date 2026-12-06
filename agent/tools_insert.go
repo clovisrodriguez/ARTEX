@@ -247,7 +247,7 @@ func (t *ToolSet) insertAssets() actool.CoreTool {
 
 			// Interception rules = global ∪ task-level block; allow rules = task-level allow.
 			// Fail closed: a rule-load error must not evaluate as an empty set (allow all).
-			blockRules, err := t.as.ListAssetInterceptRules()
+			blockRules, err := t.as.BlockingAssetRules() // global rules + company out-of-scope
 			if out, refused := insertAssetsRuleLoadFailure(err); refused {
 				return out, nil
 			}
